@@ -81,7 +81,7 @@ The `mistral5` architecture (code in `src/models/mistral5`):
 
 ## Memory
 
-The projections, the head and the caches sit on the main card. The embedding stays in RAM. With ample RAM, the card
+The projections, the head and, by default, the caches sit on the main card. The embedding stays in RAM. With ample RAM, the card
 can cache copies of experts held in RAM (about 270 of 512 a layer on a 32 GB card). With less RAM, the shared expert
 tier can give some experts a permanent home on the card.
 
@@ -117,6 +117,11 @@ If the startup log shows expert homes on the main card and long prompts fall bac
   or in tensor mode, automatic expert copies can use the space for cells beyond the default context until the conversation
   needs it. The engine checks that the full context fits at startup. Fixed placements and expert homes still reserve the
   full amount.
+- **Streaming:** set `--kv-resident N` to keep the first N positions of each slot and all index keys on the card.
+  The remaining K/V rows grow and shrink in pinned RAM in pages of 2,048 positions (10.25 MiB each with MTP).
+  Decode reads selected rows across the bus, which can slow generation. Long prompts can temporarily stage one layer's
+  tail on the card. The shared pool budgets a prefix for each slot, so reducing VRAM needs N times the slot count
+  below the context limit. Zero (default) or N at least the context limit keeps everything resident.
 - **Reserve:** 512 MiB of the card stay free beside the copies (`--vram-reserve-mib`), for the kernels loaded at their
   first launch, the prompt products' pools and the graphs. When RAM holds all experts and only some copies fit back
   after a prompt, the tier leaves room for kernel modules without reserving the session a second time.
@@ -222,6 +227,7 @@ lookups itself. That takes more RAM (the start line "RAM expert tier" gives it);
   three identify a unique next numeric token. The model verifies every token and keeps only the matching
   prefix. Sampling and grammars keep the ordinary window.
 - `--kv fp8|int8`: the attention cache's rows (default fp8).
+- `--kv-resident N`: positions per slot to keep on the card ([memory](#memory), default 0 keeps all).
 - `--diag-tensor-link host|p2p`: with `--gpu-mode tensor`, the link the two cards' sums use (default: P2P when both cards
   have peer access, else host memory).
 

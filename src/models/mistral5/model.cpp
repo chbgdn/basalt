@@ -521,10 +521,21 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
     // each beside). The start's placement leaves room for one slot's (continuous.md): the others' map as they run, out of
     // the expert tier's slots when the card is short (Session::ensure), unless the tier is frozen and cannot give any up:
     // then every slot's state is left free at the start.
-    const Sizing sz = size_start(g, kv_, mtp_, drafts_, want, req);
+    Sizing sz = size_start(g, kv_, mtp_, drafts_, want, req);
     slots_ = sz.slots;
     batch_rows_ = sz.batch_rows;
     verify_rows_ = sz.verify_rows;
+    if (req.kv_resident < 0) return fail("--kv-resident must be >= 0");
+    resident_ = req.kv_resident > 0 ? std::min(req.kv_resident, want) : want;
+    const uint64_t kv_bytes = g.sdsa_layers() * kv_row_bytes(kv_) + (mtp_ ? kv_row_bytes(KvFmt::Bf16) : 0);
+    const uint64_t offload = (uint64_t) std::max<int64_t>(0, want - (int64_t) slots_ * resident_) * kv_bytes;
+    if (resident_ < want)
+        basalt::log::info("basalt mistral5", "KV streaming: first %lld positions on card, %.2f MiB per mapped page",
+                          (long long) resident_, (double) (kv_bytes * kKvPage) / 1048576.0);
+    sz.cells -= offload;
+    sz.pool -= offload;
+    sz.need -= offload;
+    if (resident_ < want) sz.lendable = 0;
     kv_pool_[0].pool.set_budget(sz.pool);
     const uint64_t need = sz.need, cells = sz.cells;
     reserve_mib_ = reserve.mib;
@@ -534,7 +545,7 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
     if (need + (uint64_t) reserve.mib * kMiB > free_b)
         return {model::Status::Error, core::refuse_settings("--max-context " + std::to_string(want) + " needs " + std::to_string(need >> 20) +
                                                             " MiB, " + std::to_string(free_b >> 20) +
-                                                            " MiB available; lower --max-context or use --kv int8")};
+                                                            " MiB available; lower --max-context or set --kv-resident")};
     ctx_ = want;
     // the verify head's 2-bit copy (mx_vhead), before the tier takes the card
     if (vhead_bytes(g, pack_.experts, sz, want, req.expert_cache, free_b, (uint64_t) reserve.mib * kMiB) > 0) {

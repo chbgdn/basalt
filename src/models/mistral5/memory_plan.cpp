@@ -125,6 +125,8 @@ void plan_tensor(const model::MemoryAsk& ask, const Pack& pk, model::MemoryPlan&
         p.why = "mistral5: --gpu-mode tensor supports --max-running 1 only";
     } else if (req.vision) {
         p.why = "mistral5: --gpu-mode tensor does not support --vision";
+    } else if (req.kv_resident != 0) {
+        p.why = "mistral5: --kv-resident is not supported with --gpu-mode tensor";
     } else if (req.kv_floor != 0) {
         p.why = "mistral5: --kv-pool N|full is not supported with mistral5";
     } else if (want < 1024 || (g.context_length > 0 && want > g.context_length)) {
