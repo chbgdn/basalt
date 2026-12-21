@@ -64,6 +64,7 @@ bool Session::prefill_step(const int32_t* tokens, const float* embeds, int& rows
             }
         }
         prompt_->start(stream_);
+        w.kv_stage_layer = -1;   // a new pass can reuse the scratch for a different slot or position
         w.prompt_end = pos0 + rows;
         // The next block starts after every chunk of the previous block. Count it once,
         // when the stream gets there, rather than when the host enqueues the work.
